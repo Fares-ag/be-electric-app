@@ -102,6 +102,16 @@ class Asset {
   factory Asset.fromMap(Map<String, dynamic> map) {
     // Supabase uses "assetType"; app uses itemType/category. DB may return snake_case.
     final assetType = _firstStringKey(map, ['assetType', 'asset_type']);
+    final metadata = map['metadata'];
+    var companyName = _firstStringKey(map, ['company', 'company_name']);
+    if ((companyName == null || companyName.trim().isEmpty) &&
+        metadata is Map) {
+      final fromMeta = metadata['companyName'] ?? metadata['company'];
+      final trimmed = fromMeta?.toString().trim();
+      if (trimmed != null && trimmed.isNotEmpty) {
+        companyName = trimmed;
+      }
+    }
     return Asset(
         id: map['id']?.toString() ?? '',
         name: _firstStringKey(map, ['name']) ?? 'Unknown',
@@ -127,7 +137,7 @@ class Asset {
         qrCodeId: _firstStringKey(map, ['qrCodeId', 'qr_code_id', 'tag_id']),
         itemType: _firstStringKey(map, ['itemType', 'item_type']) ?? assetType,
         supplier: _firstStringKey(map, ['supplier', 'supplier_id']),
-        company: _firstStringKey(map, ['company', 'company_name']),
+        company: companyName,
         department: _firstStringKey(map, ['department']),
         assignedStaff: _firstStringKey(map, ['assignedStaff', 'assigned_staff']),
         condition: _firstStringKey(map, ['condition']),

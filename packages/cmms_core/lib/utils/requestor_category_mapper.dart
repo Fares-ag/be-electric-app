@@ -64,15 +64,21 @@ String buildMaintenanceRequestNotes({
   required String chargerId,
   required String categoryIssue,
   String department = '',
+  String? companyName,
 }) {
   final chargerIdLabel =
       chargerId.trim().isEmpty ? 'N/A' : chargerId.trim().toUpperCase();
-  return '''
-Department: ${department.trim().isEmpty ? 'N/A' : department.trim()}
-Charger: ${chargerType.trim().isEmpty ? 'N/A' : chargerType.trim()}
-Charger ID: $chargerIdLabel
-Category Issue: ${categoryIssue.trim().isEmpty ? 'N/A' : categoryIssue.trim()}
-'''.trim();
+  final lines = <String>[
+    'Department: ${department.trim().isEmpty ? 'N/A' : department.trim()}',
+    'Charger: ${chargerType.trim().isEmpty ? 'N/A' : chargerType.trim()}',
+    'Charger ID: $chargerIdLabel',
+    'Category Issue: ${categoryIssue.trim().isEmpty ? 'N/A' : categoryIssue.trim()}',
+  ];
+  final company = companyName?.trim() ?? '';
+  if (company.isNotEmpty) {
+    lines.add('Company: $company');
+  }
+  return lines.join('\n');
 }
 
 /// Reverse-maps stored work-order category to the requestor form label.

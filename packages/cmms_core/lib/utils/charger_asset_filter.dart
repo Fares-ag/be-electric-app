@@ -234,10 +234,11 @@ List<Asset> chargersForCreateForm({
   return filtered;
 }
 
-/// Siemens or Kostad for create-form dropdowns. Falls back to the name rule.
+/// Brand shown on create-form notes and filters. Keeps brands other than
+/// Siemens and Kostad when the asset already stores one.
 String createFormChargerBrand(Asset asset) {
-  final resolved = resolveChargerManufacturer(asset);
-  if (resolved == 'Siemens' || resolved == 'Kostad') {
+  final resolved = resolveChargerManufacturer(asset).trim();
+  if (resolved.isNotEmpty) {
     return resolved;
   }
   return deriveChargerManufacturerFromName(asset.name);
@@ -252,12 +253,14 @@ Asset buildFieldAddedCharger({
   String? serialNumber,
   String? assetTag,
   String? companyId,
+  String? companyName,
   DateTime? now,
 }) {
   final stamp = now ?? DateTime.now();
   final serial = _nonEmptyTrim(serialNumber);
   final tag = _nonEmptyTrim(assetTag);
   final company = _nonEmptyTrim(companyId);
+  final namedCompany = _nonEmptyTrim(companyName);
   return Asset(
     id: id,
     name: name.trim(),
@@ -269,6 +272,7 @@ Asset buildFieldAddedCharger({
     status: 'active',
     itemType: 'charger',
     category: 'charger',
+    company: namedCompany,
     companyId: company,
     createdAt: stamp,
     updatedAt: stamp,

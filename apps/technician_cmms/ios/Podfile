@@ -1,7 +1,7 @@
 # Be Electric — technician app (Flutter / CocoaPods).
 # After cloning, run from this app directory: `flutter pub get` then `cd ios && pod install`.
 
-platform :ios, '13.0'
+platform :ios, '15.0'
 
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 
@@ -39,12 +39,12 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     target.build_configurations.each do |config|
-      # Force iOS 13+ on every pod target. New Xcode/SDKs reject anything below 12.
+      # Force iOS 15+ on every pod target. App Store Connect requires 15.0 from April 2027.
       t = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
       ver = t.to_s[/^[\d.]+/]
       f = (ver && !ver.empty?) ? ver.to_f : 0.0
-      if t.nil? || t.to_s.empty? || f < 13.0
-        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
+      if t.nil? || t.to_s.empty? || f < 15.0
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
       end
       config.build_settings['GCC_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
       config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'

@@ -875,6 +875,9 @@ class SupabaseDatabaseService {
     if (asset.category != null && asset.itemType == null)
       metadata['category'] = asset.category;
     if (asset.notes != null) metadata['notes'] = asset.notes;
+    if (asset.company != null && asset.company!.trim().isNotEmpty) {
+      metadata['companyName'] = asset.company!.trim();
+    }
     if (metadata.isNotEmpty) {
       supabaseMap['metadata'] = metadata;
     }

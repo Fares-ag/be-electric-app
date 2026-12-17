@@ -37,6 +37,9 @@ class CreateWorkRequestScreen extends StatefulWidget {
 }
 
 class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
+  static const _otherCompanyValue = '__other_company__';
+  static const _otherBrandValue = '__other_brand__';
+
   final _formKey = GlobalKey<FormState>();
   final _problemController = TextEditingController();
   final _locationController = TextEditingController();
@@ -53,9 +56,12 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
   bool _isLoading = false;
 
   bool _isUnregisteredCharger = false;
+  bool _isOtherCompany = false;
   final _unregisteredNameController = TextEditingController();
   final _serialNumberController = TextEditingController();
   final _assetTagController = TextEditingController();
+  final _otherCompanyController = TextEditingController();
+  final _otherBrandController = TextEditingController();
 
   // Requestor: Siemens/Kostad. Technician: optional company filter, then charger.
   String? _selectedManufacturer; // 'Siemens' or 'Kostad'
@@ -111,6 +117,8 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
     _unregisteredNameController.dispose();
     _serialNumberController.dispose();
     _assetTagController.dispose();
+    _otherCompanyController.dispose();
+    _otherBrandController.dispose();
     super.dispose();
   }
 
@@ -237,10 +245,19 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
     }
 
     if (_isUnregisteredCharger) {
-      if (_selectedManufacturer == null || _selectedManufacturer!.isEmpty) {
+      if (_resolvedFieldBrand() == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Please select Siemens or Kostad'),
+            content: Text('Please select a charger brand or enter another brand'),
+            backgroundColor: AppTheme.errorColor,
+          ),
+        );
+        return;
+      }
+      if (_isOtherCompany && _otherCompanyController.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please enter the company name'),
             backgroundColor: AppTheme.errorColor,
           ),
         );
@@ -278,15 +295,20 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
       var workAsset = _selectedAsset;
       var workAssetId = _selectedAssetId;
 
+      String? fieldBrand;
+      ({String? id, String? name})? fieldCompany;
       if (_isUnregisteredCharger) {
+        fieldBrand = _resolvedFieldBrand()!;
+        fieldCompany = _resolvedFieldCompany();
         final draft = buildFieldAddedCharger(
           id: const Uuid().v4(),
           name: _unregisteredNameController.text.trim(),
           location: _locationController.text.trim(),
-          manufacturer: _selectedManufacturer!,
+          manufacturer: fieldBrand,
           serialNumber: _serialNumberController.text.trim(),
           assetTag: _assetTagController.text.trim(),
-          companyId: _selectedCompanyId,
+          companyId: fieldCompany.id,
+          companyName: fieldCompany.name,
         );
         try {
           final createdId = await sl<UnifiedDataService>().createAsset(draft);
@@ -304,7 +326,9 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
 
       final categoryIssue = _selectedCategoryIssue ?? '';
       final submissionFields = mapRequestorCategoryIssue(categoryIssue);
-      final chargerType = _selectedManufacturer ?? workAsset?.manufacturer ?? '';
+      final chargerType = _isUnregisteredCharger
+          ? (fieldBrand ?? '')
+          : (_selectedManufacturer ?? workAsset?.manufacturer ?? '');
       final chargerId = workAsset?.qrCode ??
           workAsset?.qrCodeId ??
           workAssetId ??
@@ -316,6 +340,7 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
         chargerType: chargerType,
         chargerId: chargerId,
         categoryIssue: categoryIssue,
+        companyName: fieldCompany?.name,
       );
 
       await unifiedProvider.createWorkOrder(
@@ -410,7 +435,7 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
                             style: TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: const Text(
-                            'Add a Siemens or Kostad charger that is not listed, then create the work order',
+                            'Add a charger that is not listed, then create the work order',
                             style: TextStyle(fontSize: 12),
                           ),
                           value: _isUnregisteredCharger,
@@ -420,6 +445,9 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
                               if (_isUnregisteredCharger) {
                                 _selectedAsset = null;
                                 _selectedAssetId = null;
+                              } else if (_isOtherCompany) {
+                                _isOtherCompany = false;
+                                _otherCompanyController.clear();
                               }
                             });
                           },
@@ -435,41 +463,90 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
                               }
                               return Column(
                                 children: [
-                                  _buildCompanyDropdown(companyRequired: false),
+                                  _buildCompanyDropdown(
+                                    companyRequired: false,
+                                    allowOther: true,
+                                  ),
+                                  if (_isOtherCompany) ...[
+                                    const SizedBox(height: 16),
+                                    _buildOtherCompanyField(),
+                                  ],
                                   const SizedBox(height: 16),
                                 ],
                               );
                             },
                           ),
-                          DropdownButtonFormField<String>(
-                            initialValue: _selectedManufacturer,
-                            decoration: const InputDecoration(
-                              labelText: 'Charger type *',
-                              hintText: 'Choose Siemens or Kostad',
-                              border: OutlineInputBorder(),
-                              prefixIcon: Icon(Icons.ev_station),
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'Siemens',
-                                child: Text('Siemens Charger'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'Kostad',
-                                child: Text('Kostad Charger'),
-                              ),
-                            ],
-                            validator: (value) {
-                              if (_isUnregisteredCharger &&
-                                  (value == null || value.isEmpty)) {
-                                return 'Please select Siemens or Kostad';
+                          Consumer<AuthProvider>(
+                            builder: (context, auth, _) {
+                              final isTechnician =
+                                  auth.currentUser?.role == 'technician';
+                              if (!isTechnician) {
+                                return DropdownButtonFormField<String>(
+                                  initialValue:
+                                      _selectedManufacturer == 'Siemens' ||
+                                              _selectedManufacturer == 'Kostad'
+                                          ? _selectedManufacturer
+                                          : null,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Charger type *',
+                                    hintText: 'Choose Siemens or Kostad',
+                                    border: OutlineInputBorder(),
+                                    prefixIcon: Icon(Icons.ev_station),
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                      value: 'Siemens',
+                                      child: Text('Siemens Charger'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'Kostad',
+                                      child: Text('Kostad Charger'),
+                                    ),
+                                  ],
+                                  validator: (value) {
+                                    if (_isUnregisteredCharger &&
+                                        (value == null || value.isEmpty)) {
+                                      return 'Please select Siemens or Kostad';
+                                    }
+                                    return null;
+                                  },
+                                  onChanged: (value) {
+                                    setState(() {
+                                      _selectedManufacturer = value;
+                                    });
+                                  },
+                                );
                               }
-                              return null;
-                            },
-                            onChanged: (value) {
-                              setState(() {
-                                _selectedManufacturer = value;
-                              });
+                              return Column(
+                                children: [
+                                  _buildFieldBrandDropdown(),
+                                  if (_selectedManufacturer ==
+                                      _otherBrandValue) ...[
+                                    const SizedBox(height: 16),
+                                    TextFormField(
+                                      controller: _otherBrandController,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Other brand *',
+                                        hintText: 'e.g. ABB, Delta, Schneider',
+                                        border: OutlineInputBorder(),
+                                        prefixIcon: Icon(
+                                          Icons.branding_watermark_outlined,
+                                        ),
+                                      ),
+                                      validator: (value) {
+                                        if (_isUnregisteredCharger &&
+                                            _selectedManufacturer ==
+                                                _otherBrandValue &&
+                                            (value == null ||
+                                                value.trim().isEmpty)) {
+                                          return 'Please enter the charger brand';
+                                        }
+                                        return null;
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              );
                             },
                           ),
                           const SizedBox(height: 16),
@@ -923,6 +1000,116 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
     // The button press will handle this
   }
 
+  String? _resolvedFieldBrand() {
+    if (_selectedManufacturer == _otherBrandValue) {
+      final typed = _otherBrandController.text.trim();
+      return typed.isEmpty ? null : typed;
+    }
+    final selected = _selectedManufacturer?.trim();
+    if (selected == null || selected.isEmpty) {
+      return null;
+    }
+    return selected;
+  }
+
+  ({String? id, String? name}) _resolvedFieldCompany() {
+    if (!_isOtherCompany) {
+      final id = _selectedCompanyId?.trim();
+      if (id == null || id.isEmpty) {
+        return (id: null, name: null);
+      }
+      for (final company in _companies) {
+        if (company.id == id) {
+          return (id: company.id, name: company.name);
+        }
+      }
+      return (id: id, name: null);
+    }
+
+    final typed = _otherCompanyController.text.trim();
+    if (typed.isEmpty) {
+      return (id: null, name: null);
+    }
+    for (final company in _companies) {
+      if (company.name.trim().toLowerCase() == typed.toLowerCase()) {
+        return (id: company.id, name: company.name);
+      }
+    }
+    return (id: null, name: typed);
+  }
+
+  void _startUnlistedCharger() {
+    setState(() {
+      _isUnregisteredCharger = true;
+      _selectedAsset = null;
+      _selectedAssetId = null;
+    });
+  }
+
+  Widget _buildOtherCompanyField() {
+    return TextFormField(
+      controller: _otherCompanyController,
+      decoration: const InputDecoration(
+        labelText: 'Other company name *',
+        hintText: 'Company that is not in the list',
+        border: OutlineInputBorder(),
+        prefixIcon: Icon(Icons.business_outlined),
+      ),
+      validator: (value) {
+        if (_isOtherCompany && (value == null || value.trim().isEmpty)) {
+          return 'Please enter the company name';
+        }
+        return null;
+      },
+    );
+  }
+
+  Widget _buildFieldBrandDropdown() {
+    const known = {'Siemens', 'Kostad'};
+    final selected = _selectedManufacturer == _otherBrandValue ||
+            known.contains(_selectedManufacturer)
+        ? _selectedManufacturer
+        : null;
+    return DropdownButtonFormField<String>(
+      key: ValueKey('field_brand_$selected'),
+      initialValue: selected,
+      decoration: const InputDecoration(
+        labelText: 'Charger brand *',
+        hintText: 'Siemens, Kostad, or another brand',
+        border: OutlineInputBorder(),
+        prefixIcon: Icon(Icons.ev_station),
+      ),
+      items: const [
+        DropdownMenuItem(
+          value: 'Siemens',
+          child: Text('Siemens'),
+        ),
+        DropdownMenuItem(
+          value: 'Kostad',
+          child: Text('Kostad'),
+        ),
+        DropdownMenuItem(
+          value: _otherBrandValue,
+          child: Text('Others'),
+        ),
+      ],
+      validator: (value) {
+        if (_isUnregisteredCharger && (value == null || value.isEmpty)) {
+          return 'Please select a charger brand';
+        }
+        return null;
+      },
+      onChanged: (value) {
+        setState(() {
+          _selectedManufacturer = value;
+          if (value != _otherBrandValue) {
+            _otherBrandController.clear();
+          }
+        });
+      },
+    );
+  }
+
   Widget _buildRoleChargerSelection({required bool isTechnician}) {
     if (isTechnician) {
       return _buildTechnicianCompanyChargerSelection();
@@ -930,12 +1117,17 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
     return _buildChargerSelection();
   }
 
-  Widget _buildCompanyDropdown({required bool companyRequired}) {
-    final selectedId = _companies.any((c) => c.id == _selectedCompanyId)
-        ? _selectedCompanyId
-        : null;
+  Widget _buildCompanyDropdown({
+    required bool companyRequired,
+    bool allowOther = false,
+  }) {
+    final selectedId = _isOtherCompany
+        ? _otherCompanyValue
+        : (_companies.any((c) => c.id == _selectedCompanyId)
+            ? _selectedCompanyId
+            : null);
     return DropdownButtonFormField<String?>(
-      key: ValueKey('company_${_companies.length}_$selectedId'),
+      key: ValueKey('company_${_companies.length}_${selectedId}_$allowOther'),
       initialValue: selectedId,
       decoration: InputDecoration(
         labelText: companyRequired ? 'Select Company *' : 'Company (optional)',
@@ -964,6 +1156,11 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
             ),
           ),
         ),
+        if (allowOther)
+          const DropdownMenuItem<String?>(
+            value: _otherCompanyValue,
+            child: Text('Others'),
+          ),
       ],
       validator: companyRequired
           ? (value) {
@@ -974,12 +1171,21 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
             }
           : null,
       onChanged: (value) {
+        final choosingOther = value == _otherCompanyValue;
         setState(() {
-          _selectedCompanyId = value;
-          if (!_isUnregisteredCharger) {
+          _isOtherCompany = choosingOther;
+          _selectedCompanyId = choosingOther ? null : value;
+          if (choosingOther) {
+            _isUnregisteredCharger = true;
+            _selectedAsset = null;
+            _selectedAssetId = null;
+          } else if (!_isUnregisteredCharger) {
             _selectedAsset = null;
             _selectedAssetId = null;
             _companyChargers = [];
+          }
+          if (!choosingOther) {
+            _otherCompanyController.clear();
           }
         });
         if (!_isUnregisteredCharger) {
@@ -994,7 +1200,7 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildCompanyDropdown(companyRequired: false),
+        _buildCompanyDropdown(companyRequired: false, allowOther: true),
         const SizedBox(height: 16),
         if (_isLoadingChargers)
           const Center(
@@ -1030,6 +1236,15 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
           _buildChargerDropdown(
             keyPrefix: 'tech_$filterKey',
           ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: _startUnlistedCharger,
+            icon: const Icon(Icons.add),
+            label: const Text('Others — charger not in the system'),
+          ),
+        ),
       ],
     );
   }
@@ -1127,7 +1342,10 @@ class _CreateWorkRequestScreenState extends State<CreateWorkRequestScreen> {
           children: [
             // Manufacturer Selection
             DropdownButtonFormField<String>(
-              initialValue: _selectedManufacturer,
+              initialValue: _selectedManufacturer == 'Siemens' ||
+                      _selectedManufacturer == 'Kostad'
+                  ? _selectedManufacturer
+                  : null,
               decoration: const InputDecoration(
                 labelText: 'Select Charger Type *',
                 hintText: 'Choose Siemens or Kostad',

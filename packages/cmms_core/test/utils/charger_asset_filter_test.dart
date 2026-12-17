@@ -286,6 +286,24 @@ void main() {
       expect(asset.companyId, 'co-1');
       expect(asset.status, 'active');
     });
+
+    test('keeps a brand and company name that are not Siemens or Kostad', () {
+      final asset = buildFieldAddedCharger(
+        id: 'field-2',
+        name: 'Depot charger',
+        location: 'Yard',
+        manufacturer: 'ABB',
+        companyName: 'North Site LLC',
+        now: DateTime(2026, 10, 4),
+      );
+
+      expect(asset.manufacturer, 'ABB');
+      expect(asset.company, 'North Site LLC');
+      expect(asset.companyId, isNull);
+      expect(matchesChargerBrand(asset, 'ABB'), isTrue);
+      expect(matchesChargerBrand(asset, 'Siemens'), isFalse);
+      expect(createFormChargerBrand(asset), 'ABB');
+    });
   });
 
   group('isChargerLikeAsset', () {
